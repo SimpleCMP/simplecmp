@@ -18,6 +18,15 @@ once it reaches 1.0. Until then, breaking changes may occur in minor versions.
 
 ### Fixed
 
+- **`data-name` as foreign metadata is left alone.** For names that are not
+  configured services, the engine hid every element carrying a `data-name`
+  attribute. Design tools write that attribute as plain metadata (Adobe
+  Illustrator puts `data-name="Layer_1"` on SVG groups and gradients), so
+  inline SVGs vanished right after page load. Such elements are now only
+  gated when they also carry a blocking marker (`data-src`, `data-href`,
+  `data-type`, `data-blocked-source` or the engine's own swap state).
+  Configured services keep toggling all of their `[data-name]` elements.
+  (#20)
 - **"Cannot be disabled" only where it is true.** The bundled `functional`
   purpose text says its services cannot be switched off, but the switch is
   locked only for services marked `required`. A group with an optional

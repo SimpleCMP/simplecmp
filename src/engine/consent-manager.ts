@@ -264,6 +264,32 @@ function isKeyedStore(s: Store): s is KeyedStore {
   return typeof (s as KeyedStore).getWithKey === 'function';
 }
 
+/**
+ * Attributes that mark an element as consent-gated: the blocked source
+ * (`data-src` / `data-href`), the original script type (`data-type`), the
+ * server-side rewriter's origin marker (`data-blocked-source`) and the
+ * state this engine writes when it swaps an element
+ * (`data-modified-by-klaro`, `data-original-display`).
+ */
+const GATED_ELEMENT_MARKERS = [
+  'data-src',
+  'data-href',
+  'data-type',
+  'data-blocked-source',
+  'data-modified-by-klaro',
+  'data-original-display',
+] as const;
+
+/**
+ * `data-name` alone does not mark an element as consent-gated: design tools
+ * write it as plain metadata (Adobe Illustrator puts `data-name="Layer_1"`
+ * on every exported SVG group and gradient). Only an element that also
+ * carries one of the gating markers belongs to a service.
+ */
+function isConsentGatedElement(element: Element): boolean {
+  return GATED_ELEMENT_MARKERS.some((attribute) => element.hasAttribute(attribute));
+}
+
 function escapeRegexStr(str: string): string {
   return str.replace(/[-[\]/{}()*+?.\\^$|]/g, '\\$&');
 }
@@ -767,6 +793,9 @@ export class ConsentManager {
         if (name === null || name === '' || knownNames.has(name) || seen.has(name)) {
           continue;
         }
+        // An unknown name on an element without any gating marker is
+        // foreign metadata, not a blocked embed — leave it alone.
+        if (!isConsentGatedElement(el)) continue;
         if (serviceName !== undefined && serviceName !== name) continue;
         seen.add(name);
         const syntheticService: Service = { name, purposes: [] };
@@ -793,10 +822,17 @@ export class ConsentManager {
       this.executedOnce[service.name] = true;
     }
 
+    // Configured services keep the Klaro contract: every `[data-name]`
+    // element of the service is toggled, including integrator-authored
+    // content that is simply hidden until consent. For names that are not
+    // configured (synthetic services from the second pass of
+    // applyConsents) only elements carrying a gating marker are touched.
+    const isConfigured = this.config.services.some((s) => s.name === service.name);
     const elements = document.querySelectorAll<HTMLElement>(`[data-name='${service.name}']`);
     for (const element of Array.from(elements)) {
       const parent = element.parentElement;
       if (!parent) continue;
+      if (!isConfigured && !isConsentGatedElement(element)) continue;
       const ds = dataset(element);
       const { type, src, href } = ds;
       const attrs = ['href', 'src', 'type'] as const;
